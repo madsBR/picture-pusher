@@ -126,7 +126,82 @@ own `PUSHER_REMOTE_DIR`. They can all share the same key, or each have its own.
 
 ## Host (from): set up the machine at home
 
-### Linux and Raspberry Pi
+Two ways to run it on Linux or a Raspberry Pi: [with Docker](#linux-and-raspberry-pi-with-docker)
+(simplest to install and update), or [directly with systemd](#linux-and-raspberry-pi-with-systemd).
+On Windows, see [Windows](#windows).
+
+### Linux and Raspberry Pi with Docker
+
+CI publishes `DOCKERHUB_USER/picture-pusher` for x86 (`linux/amd64`) and 64-bit ARM
+(`linux/arm64`: Raspberry Pi 3 or newer with **64-bit** Raspberry Pi OS). Run as root.
+
+**1. Install Docker,** and make it start containers only once the clock is synced (see
+[the clock](#the-clock) below for why):
+
+```bash
+curl -fsSL https://get.docker.com | sh
+systemctl enable systemd-time-wait-sync
+mkdir -p /etc/systemd/system/docker.service.d
+printf '[Unit]\nWants=time-sync.target\nAfter=time-sync.target\n' \
+  > /etc/systemd/system/docker.service.d/wait-for-time.conf
+systemctl daemon-reload
+```
+
+If the image is private on Docker Hub (it contains the private reolink-api code, so it should
+be), log in with a **read-only** Docker Hub access token: `docker login -u DOCKERHUB_USER`.
+
+**2. SSH key and server host key,** in `/etc/picture-pusher`, readable by the container's user
+(uid 1000) and nobody else. On Raspberry Pi OS, uid 1000 is also your own login user; it can
+use sudo anyway, so that gives it nothing new.
+
+```bash
+install -d -m 0750 -o root -g 1000 /etc/picture-pusher
+ssh-keygen -t ed25519 -N "" -C picture-pusher@home -f /etc/picture-pusher/id_ed25519
+chown 1000:1000 /etc/picture-pusher/id_ed25519 && chmod 0600 /etc/picture-pusher/id_ed25519
+ssh-keyscan -t ed25519 server.example.org > /etc/picture-pusher/known_hosts
+ssh-keygen -lf /etc/picture-pusher/known_hosts      # must match the server's fingerprint
+cat /etc/picture-pusher/id_ed25519.pub              # send this to the server's admin
+```
+
+Compare the fingerprint with the one from the server (remote step 5) and send the `.pub` file
+to the server's admin (remote step 4), as in the systemd steps 3 and 4 below.
+
+**3. Settings,** one file per camera, from [pusher.env.example](pusher.env.example). **Leave out**
+`PUSHER_SSH_KEY`, `PUSHER_KNOWN_HOSTS` and `PUSHER_SPOOL_DIR`: the image sets them to
+`/config/...` and `/spool`. Docker reads the file literally, so no quotes around values.
+
+```bash
+nano /etc/picture-pusher/south_barn.env && chmod 0600 /etc/picture-pusher/south_barn.env
+```
+
+**4. Try it once, then run it:**
+
+```bash
+docker run --rm --env-file /etc/picture-pusher/south_barn.env \
+  -v /etc/picture-pusher:/config:ro DOCKERHUB_USER/picture-pusher:latest --once
+
+docker run -d --name picture-pusher-south_barn --restart unless-stopped \
+  --env-file /etc/picture-pusher/south_barn.env \
+  -v /etc/picture-pusher:/config:ro -v picture-pusher-south_barn:/spool \
+  --log-opt max-size=10m --log-opt max-file=3 \
+  DOCKERHUB_USER/picture-pusher:latest
+docker logs -f picture-pusher-south_barn
+```
+
+`--restart unless-stopped` starts it again after a reboot or a crash. The `/spool` volume keeps
+pictures that are waiting for upload across restarts and updates. The `--log-opt` settings
+cap the log at 30 MB; Docker's default log never shrinks, which slowly fills an SD card.
+
+**Updating:**
+
+```bash
+docker pull DOCKERHUB_USER/picture-pusher:latest
+docker rm -f picture-pusher-south_barn     # then the `docker run -d ...` from step 4 again
+```
+
+More cameras: one settings file, container name and spool volume per camera.
+
+### Linux and Raspberry Pi with systemd
 
 Raspberry Pi 3 or newer with 64-bit Raspberry Pi OS, or any x86 Linux with systemd. uv
 downloads Python 3.14 itself, so the system Python doesn't matter. Run as root.
@@ -200,6 +275,8 @@ systemctl daemon-reload
 systemctl enable --now picture-pusher@south_barn
 journalctl -u picture-pusher@south_barn -f          # follow the log
 ```
+
+#### The clock
 
 The capture time is part of every picture's name, so the clock must be right before the first
 snapshot. A Raspberry Pi has no battery-backed clock: after a reboot it starts from the last
@@ -302,6 +379,25 @@ picture-pusher [--env-file FILE] [--once]
 `--once` takes one snapshot, uploads everything waiting, and exits with 0 if both worked and 1
 otherwise. Without it, it runs until stopped.
 
+## Releases
+
+[.github/workflows/build-n-push.yaml](.github/workflows/build-n-push.yaml) runs the linter and
+tests, and if they pass, builds the image for `linux/amd64` and `linux/arm64` and pushes it to
+Docker Hub as `DOCKERHUB_USER/picture-pusher`. It runs on:
+
+| Event | Image tags |
+| --- | --- |
+| push to the `prod` branch | `latest`, `prod`, `sha-<commit>` |
+| tag `prod.v1.2.3` | `prod.v1.2.3`, `sha-<commit>` |
+| "Run workflow" in the Actions tab | the branch name, `sha-<commit>` |
+
+It needs, in the repository settings:
+
+- repository secret `SUBMODULE_TOKEN`: fine-grained token with Contents: read on
+  `madsBR/reolink-api` and this repository (for the submodule)
+- environment `docker` with variable `DOCKERHUB_USERNAME` and secret `DOCKERHUB_TOKEN`
+  (a Docker Hub access token with read & write)
+
 ## Development
 
 ```bash
@@ -324,4 +420,5 @@ the test process, so nothing has to be running.
 | `deploy/sshd-sheep-push.conf` | sshd config for the server |
 | `deploy/picture-pusher@.service` | systemd unit, one instance per camera |
 | `pusher.env.example` | Settings template |
+| `Dockerfile` | The image (amd64 and arm64) |
 | `reolink-api/` | Submodule: Reolink camera client and fake camera |
