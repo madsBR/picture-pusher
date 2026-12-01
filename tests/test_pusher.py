@@ -1,4 +1,5 @@
 import asyncio
+import os
 import sys
 import uuid
 from pathlib import Path
@@ -193,3 +194,15 @@ def _closed_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def test_spool_flushes_picture_and_folder_to_disk(tmp_path: Path, monkeypatch):
+    synced: list[int] = []
+    real_fsync = os.fsync
+    monkeypatch.setattr(os, "fsync", lambda fd: (synced.append(fd), real_fsync(fd)))
+    spool = Spool(tmp_path / "spool", 10)
+
+    path = spool.add(b"picture")
+
+    assert path.read_bytes() == b"picture"
+    assert len(synced) == 2  # the file's data, then the folder entry for the rename

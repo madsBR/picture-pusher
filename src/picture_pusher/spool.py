@@ -25,8 +25,14 @@ class Spool:
         """Store one picture under a new UUIDv7 name and return its path."""
         path = self.directory / f"{uuid.uuid7()}{SUFFIX}"
         tmp = path.with_name(path.name + ".tmp")
-        tmp.write_bytes(data)
+        with tmp.open("wb") as f:
+            f.write(data)
+            f.flush()
+            # Make sure the bytes are on the disk before the rename, so a power cut can't
+            # leave a complete-looking .jpg with missing data (SD cards on a Pi, in particular).
+            os.fsync(f.fileno())
         os.replace(tmp, path)  # never leave a half-written .jpg
+        _fsync_dir(self.directory)  # and make the rename itself survive a power cut
         self._trim()
         return path
 
@@ -41,3 +47,15 @@ class Spool:
             log.warning("Spool is full (%d pictures); deleting the %d oldest", len(pending), excess)
             for path in pending[:excess]:
                 path.unlink(missing_ok=True)
+
+
+def _fsync_dir(directory: Path) -> None:
+    """Flush a folder's entries (new and renamed files) to disk. Not possible on Windows,
+    where the rename is durable once it returns."""
+    if os.name != "posix":
+        return
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)

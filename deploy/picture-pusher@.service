@@ -2,8 +2,11 @@
 # Copy to /etc/systemd/system/picture-pusher@.service.
 [Unit]
 Description=Picture pusher for camera %i
-Wants=network-online.target
-After=network-online.target
+# Wait until the clock is synced: a Raspberry Pi has no battery-backed clock, and the capture
+# time is part of every picture's name. Needs `systemctl enable systemd-time-wait-sync`
+# (see the README); otherwise time-sync.target is reached without waiting.
+Wants=network-online.target time-sync.target
+After=network-online.target time-sync.target
 
 [Service]
 User=picture-pusher

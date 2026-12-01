@@ -195,10 +195,26 @@ cd / && sudo -u picture-pusher env PUSHER_SPOOL_DIR=/var/lib/picture-pusher/sout
 
 ```bash
 cp /opt/picture-pusher/deploy/picture-pusher@.service /etc/systemd/system/
+systemctl enable systemd-time-wait-sync             # start only once the clock is right
 systemctl daemon-reload
 systemctl enable --now picture-pusher@south_barn
 journalctl -u picture-pusher@south_barn -f          # follow the log
 ```
+
+The capture time is part of every picture's name, so the clock must be right before the first
+snapshot. A Raspberry Pi has no battery-backed clock: after a reboot it starts from the last
+saved time until it has synced over the network. `systemd-time-wait-sync` holds the service
+back until then. The catch: if the Pi boots without internet, it takes no pictures until the
+internet is back. This needs `systemd-timesyncd`, the default on Raspberry Pi OS and Debian; with
+chrony, enable `chrony-wait` instead. To check that the clock is synced:
+
+```bash
+timedatectl status | grep synchronized              # "System clock synchronized: yes"
+```
+
+Each picture is flushed to the disk before it counts as taken, so a power cut can't leave a
+damaged picture in the spool. Still, use a good power supply and a "high endurance" SD card (or
+a USB SSD); `vcgencmd get_throttled` should print `throttled=0x0`.
 
 The part after `@` is the camera: `picture-pusher@north_barn` reads
 `/etc/picture-pusher/north_barn.env`. The spool is `/var/lib/picture-pusher/<camera>`.
