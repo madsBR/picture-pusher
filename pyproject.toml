@@ -1,0 +1,42 @@
+[project]
+name = "picture-pusher"
+version = "0.1.0"
+description = "Takes Reolink snapshots on the home network and pushes them to a server over SFTP"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "asyncssh>=2.21.0",
+    "pydantic>=2.14.3",
+    "pydantic-settings>=2.16.2",
+    "reolink-api",
+]
+
+[project.scripts]
+picture-pusher = "picture_pusher.__main__:main"
+
+[tool.uv.sources]
+# Git submodule; run `git submodule update --init` after cloning.
+reolink-api = { path = "reolink-api", editable = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.4.1.post1",
+    "ruff>=0.17.4",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/picture_pusher"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["reolink-api"]

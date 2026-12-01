@@ -1,0 +1,32 @@
+# One instance per camera: picture-pusher@south_barn reads /etc/picture-pusher/south_barn.env.
+# Copy to /etc/systemd/system/picture-pusher@.service.
+[Unit]
+Description=Picture pusher for camera %i
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=picture-pusher
+Group=picture-pusher
+ExecStart=/opt/picture-pusher/.venv/bin/picture-pusher --env-file /etc/picture-pusher/%i.env
+# Pictures wait in /var/lib/picture-pusher/<camera> until they are uploaded.
+StateDirectory=picture-pusher/%i
+StateDirectoryMode=0750
+Environment=PUSHER_SPOOL_DIR=/var/lib/picture-pusher/%i
+Restart=always
+RestartSec=30
+
+# Hardening: the pusher only needs the network and its spool folder.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

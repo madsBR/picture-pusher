@@ -1,0 +1,3 @@
+[submodule "reolink-api"]
+	path = reolink-api
+	url = ../reolink-api.git
